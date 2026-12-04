@@ -26,15 +26,18 @@ It runs in the repository root on the current branch, appends `WORKER_RULES.md` 
 4. **Run:** Start the script in the background (`run_in_background`); you are notified when it finishes. Do not poll. Give the user a short status.
 5. **Review (without running tests):**
    - Check the **risky commands** section of the script output: if a command changed data, deleted files or wrote outside the repository, confirm from the log what it did and tell the user.
-   - **Second-eye review:** fill `REVIEW_PROMPT.md` with `{{TASK}}` = the prompt you sent and `{{BASE}}` = the `HEAD` the script printed; run it with `WORKER_AGENT=plan WORKER_TAIL=200` in a **new** session. Verify every finding yourself and discard false alarms.
+   - **Second-eye review (large tasks only):** only for a new phase, architectural change, or new transaction/locking/concurrency logic. Fill `REVIEW_PROMPT.md` with `{{TASK}}` = the prompt you sent and `{{BASE}}` = the `HEAD` the script printed; run it with `WORKER_AGENT=plan WORKER_TAIL=200` in a **new** session. Verify every finding yourself and discard false alarms. Skip it for everything else; your own diff review is enough.
    - Then read `git diff <HEAD>..HEAD` line by line yourself and apply the checklist below.
    - Checklist: missing or different items; edge cases (null/empty, numeric vs. string types, dates and time zones); concurrency (is every statement in the transaction, check-then-act races, half-finished operations); idempotency of repeated jobs (same day / same key written twice); docs and UI text match the code (e.g. "daily" but runs hourly); performance (a query per keystroke/request, unbounded loops); would the tests pass with a broken implementation; security; out-of-scope changes; project rules (comments, language, migrations, framework pitfalls); uncommitted files.
-   - If there are problems: write a fix prompt, run the script with the developer's `SESSION`, review again (including the second eye). Do not run tests at this stage.
+   - If there are problems: write a fix prompt, run the script with the developer's `SESSION`, review again (the second eye only if the task needed it). Do not run tests at this stage.
    - If it is not fixed after three rounds, stop and ask the user; do not write the code yourself.
-6. **Test (after the review passes):**
-   - Run the unit tests yourself (with the command from the project docs).
+6. **Test (after the review passes), light by default; the user finds full test runs slow:**
+   - Trust the worker's own runs: if the worker log shows the related tests PASSED on the final commit and your review led to no code change, do not run them again.
+   - Unit tests: run only the affected area with the project's filter option; the full suite runs in CI.
+   - Expensive checks (e.g. AOT publish) only when the project docs tie them to the kind of change made (e.g. new SQL for a source-generated mapper).
    - If the frontend changed: lint, test, build.
-   - Rebuild the changed services and run the related e2e tests in order; respect the project's test pitfalls (order, rate limits, waits); start services that are down.
+   - e2e: only the test(s) of the changed feature, once, after rebuilding the changed services; respect the project's test pitfalls (order, rate limits, waits); start services that are down.
+   - Small tasks are batched on one branch so CI and the merge happen once.
    - A test that fails because of the code → turn the finding into a prompt, send it to the same session, go back to step 5.
 7. **Push:** If everything passes, push the branch and watch CI (e.g. `gh run watch`). Merge into the main branch only with the user's approval and following the user's git rules.
 8. **Close:** Update the project's progress notes if it has them. Report to the user: commits, what you sent back during review, test results (with numbers), what you did not run and why, push/CI status.
@@ -51,7 +54,7 @@ It runs in the repository root on the current branch, appends `WORKER_RULES.md` 
 
 - Do not send small, clearly scoped fixes (a few lines) right away: collect them in a list for the session (show the list to the user). When the list reaches 4-6 items or the user says "send", do them in one prompt, one worker run, one commit per item.
 - Urgent small task (breaks CI/tests, blocks work) → a one-item worker run.
-- For small tasks skip research (step 2) and the second eye; never skip your own diff review and the tests. The prompt may be short but the detail rule still applies (file, line, expected behavior).
+- For small tasks skip research (step 2) and the second eye; never skip your own diff review; tests follow the light rules of step 6. The prompt may be short but the detail rule still applies (file, line, expected behavior).
 - Do not write the code yourself; small tasks also go to the worker.
 
 ## Rules
