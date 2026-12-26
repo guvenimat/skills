@@ -8,14 +8,14 @@ A Claude Code skill that splits development between two models: Claude Code acts
 2. **Research:** For medium/large tasks, fill `RESEARCH_PROMPT.md` and run it with `WORKER_AGENT=plan WORKER_TAIL=200` in a new session to get a fact sheet instead of scanning the code yourself.
 3. **Write the prompt:** An English `<id>.md` in the scratchpad with numbered items: file/function names, the cause, expected behavior, the test to add and the exact verification commands.
 4. **Run:** Start `worker.sh` in the background and get notified when the worker finishes.
-5. **Review:** Check the risky-commands report, run a second-eye review with `REVIEW_PROMPT.md` in a new session, then read `git diff` line by line and send fix prompts if needed (no tests at this stage).
-6. **Test:** Run the unit tests yourself, plus frontend lint/test/build and the related e2e tests; a failure caused by the code goes back to the same session.
+5. **Review:** Check the risky-commands report, read `git diff` line by line and send fix prompts if needed (no tests at this stage). Large tasks (new phase, architectural change, new transaction/locking/concurrency logic) also get a second-eye review with `REVIEW_PROMPT.md` in a new session.
+6. **Test:** Light by default. Related tests that the worker already passed on the final commit are not run again if the review led to no code change; otherwise run only the affected unit tests, frontend lint/test/build if the frontend changed, and the e2e tests of the changed feature. The full suite runs in CI. A failure caused by the code goes back to the same session.
 7. **Push:** Push the branch and watch CI; merge into main only with the user's approval.
 8. **Close:** Update progress notes and report commits, review rounds, test results and push/CI status.
 
 - **Session management:** a new independent task gets a new session; fix rounds, plan to build and test failures continue the same `SESSION`; a long or confused session is replaced by a new one with a status summary.
-- **Small tasks:** small scoped fixes are collected until there are 4-6 items (or the user says send), then handled in one prompt and one worker run with one commit per item; research and the second eye are skipped, review and tests are not.
-- **Safety:** the worker's permissions live in `worker-opencode.json` (passed through `OPENCODE_CONFIG`); push, merge, rebase, branch switching, `gh`, stopping/removing containers, `rm -rf` and manual SQL `DELETE`/`UPDATE`/`TRUNCATE`/`DROP`/`ALTER` are denied. These are pattern matches, not a sandbox; the risky-commands report and the mandatory review stay in place.
+- **Small tasks:** small scoped fixes are collected until there are 4-6 items (or the user says send), then handled in one prompt and one worker run with one commit per item; research and the second eye are skipped, the diff review never is, and tests follow the light rules above.
+- **Safety:** the worker's permissions live in `worker-opencode.json` (passed through `OPENCODE_CONFIG`); push, merge, rebase, branch switching, `gh`, stopping/restarting/removing containers, recursive `rm` and manual SQL `DELETE`/`UPDATE`/`TRUNCATE`/`DROP`/`ALTER` are denied. These are pattern matches, not a sandbox; the risky-commands report and the mandatory review stay in place.
 
 ## Requirements
 
@@ -49,7 +49,7 @@ Optionally copy `worker.local.env.example` to `worker.local.env` in the installe
 | --- | --- | --- |
 | `WORKER_MODEL` | `opencode-go/deepseek-v4.1-flash` | opencode model |
 | `WORKER_VARIANT` | `max` (empty = none) | model variant |
-| `WORKER_AGENT` | `build` | `build` or `plan` (`plan` = read only, returns a plan or report) |
+| `WORKER_AGENT` | `build` | `build` or `plan` (`plan` returns a plan or report; it is told not to change anything, but opencode does not block shell writes in this mode, so `worker.sh` prints a `WARNING:` if the repository changed) |
 | `WORKER_LOG` | `<prompt-file>.log` | log file |
 | `WORKER_TIMEOUT` | `5400` | hard limit in seconds |
 | `WORKER_STALL` | `1200` | stop the worker when its log does not grow for this many seconds |

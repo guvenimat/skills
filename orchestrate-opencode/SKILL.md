@@ -31,7 +31,7 @@ It runs in the repository root on the current branch, appends `WORKER_RULES.md` 
    - Checklist: missing or different items; edge cases (null/empty, numeric vs. string types, dates and time zones); concurrency (is every statement in the transaction, check-then-act races, half-finished operations); idempotency of repeated jobs (same day / same key written twice); docs and UI text match the code (e.g. "daily" but runs hourly); performance (a query per keystroke/request, unbounded loops); would the tests pass with a broken implementation; security; out-of-scope changes; project rules (comments, language, migrations, framework pitfalls); uncommitted files.
    - If there are problems: write a fix prompt, run the script with the developer's `SESSION`, review again (the second eye only if the task needed it). Do not run tests at this stage.
    - If it is not fixed after three rounds, stop and ask the user; do not write the code yourself.
-6. **Test (after the review passes), light by default; the user finds full test runs slow:**
+6. **Test (after the review passes), light by default, because full test runs are slow and CI repeats them:**
    - Trust the worker's own runs: if the worker log shows the related tests PASSED on the final commit and your review led to no code change, do not run them again.
    - Unit tests: run only the affected area with the project's filter option; the full suite runs in CI.
    - Expensive checks (e.g. AOT publish) only when the project docs tie them to the kind of change made (e.g. new SQL for a source-generated mapper).
@@ -59,7 +59,8 @@ It runs in the repository root on the current branch, appends `WORKER_RULES.md` 
 
 ## Rules
 
-- The worker's permissions are in `worker-opencode.json` (the script passes it via `OPENCODE_CONFIG`): push/merge/rebase/branch switching, `gh`, stopping/removing containers, `rm -rf`, and manual SQL DELETE/UPDATE/TRUNCATE/DROP/ALTER are denied. These are pattern matches, not a sandbox; the review step is still required. Never let the worker edit this file.
+- The worker's permissions are in `worker-opencode.json` (the script passes it via `OPENCODE_CONFIG`): push/merge/rebase/branch switching, `gh`, stopping/restarting/removing containers, recursive `rm`, and manual SQL DELETE/UPDATE/TRUNCATE/DROP/ALTER are denied. These are pattern matches, not a sandbox; the review step is still required. Never let the worker edit this file.
+- `WORKER_AGENT=plan` is not enforced as read-only: the worker can still write through the shell. If the script prints `WARNING: the plan run changed the repository`, inspect the commits and files, tell the user, and do not build on them before that.
 - Before changing the skill files, tell the user what will change and why, and get approval.
 - Do not set time limits per run (`WORKER_TIMEOUT` / `WORKER_STALL` only if the user asks): the script stops the worker when its log has not grown for 20 minutes (`STALL`) and after 90 minutes in total (`TIMEOUT`). Do not check on the worker periodically; you are notified when it finishes.
 - On `STALL` / `TIMEOUT` read the end of the log: if it hung on one command, continue the same session; if it is confused or repeating itself, open a new session.

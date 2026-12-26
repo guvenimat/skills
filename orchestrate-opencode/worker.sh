@@ -4,7 +4,7 @@
 # Settings: environment variables, then KEY=VALUE lines in worker.local.env next to this script (environment wins):
 #   WORKER_MODEL        opencode model (default: opencode-go/deepseek-v4.1-flash)
 #   WORKER_VARIANT      model variant (default: max; empty = none)
-#   WORKER_AGENT        build | plan (default: build; plan = read only, returns a plan or report)
+#   WORKER_AGENT        build | plan (default: build; plan = returns a plan or report; a warning is printed if it changed the repository)
 #   WORKER_LOG          log file (default: <prompt-file>.log)
 #   WORKER_TIMEOUT      hard limit in seconds (default: 5400)
 #   WORKER_STALL        stop the worker when its log does not grow for this many seconds (default: 1200)
@@ -61,6 +61,15 @@ kill_tree() {
   kill -9 "$1" 2> /dev/null
 }
 
+repo_state() {
+  git rev-parse HEAD
+  git branch --show-current
+  git status --porcelain
+  git diff HEAD | git hash-object --stdin
+}
+: > "$WORKER_LOG"
+STATE_BEFORE=$(repo_state)
+
 echo "MODEL=$WORKER_MODEL VARIANT=$WORKER_VARIANT AGENT=$WORKER_AGENT BRANCH=$(git branch --show-current) HEAD=$BEFORE"
 opencode "${ARGS[@]}" "$MESSAGE" < /dev/null > "$WORKER_LOG" 2>&1 &
 PID=$!
@@ -98,6 +107,9 @@ fi
 ESC=$(printf '\033')
 echo "OPENCODE_EXIT=$CODE"
 echo "SESSION=$SESSION"
+if [ "$WORKER_AGENT" = plan ] && [ "$(repo_state)" != "$STATE_BEFORE" ]; then
+  echo "WARNING: the plan run changed the repository; check the commits and uncommitted files below"
+fi
 echo "--- commits"
 git log --oneline "$BEFORE"..HEAD
 echo "--- stat"
